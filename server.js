@@ -3,6 +3,10 @@ import express from 'express'
 import 'dotenv/config'
 import bcrypt from 'bcryptjs'
 import pool,{initDB} from './db.js'
+import { GoogleGenAI } from '@google/genai';
+const ai = new GoogleGenAI({
+    apiKey : process.env.GEMINI_API_KEY
+});
 const app = express()
 app.use(express.json());
 function verifyToken(req,res,next){
@@ -117,6 +121,57 @@ app.delete('/tasks/:id',verifyToken,async(req,res)=>{
     }catch(err){
         console.log(err);
         res.status(500).json({err:'server error'});
+    }
+});
+app.post('/notes',verifyToken,async(req,res)=>{
+    const{title,content} = req.body;
+    if(!title || !content){
+        return res.status(400).json({
+            error:"Title and content required"
+        });
+    }
+    try{
+        const result = await pool.query('INSERT INTO notes(user_id,title,content) VALUES ($1,$2,$3) RETURNING *',
+            [req.user.id,title,content]
+        );
+        return res.status(201).json(result.rows[0]);
+    }catch(err){
+        console.log(err);
+        return res.status(500).json({
+            error:"Server error"
+        });
+    }
+});
+app.post('/ask',verifyToken,async(req,res)=>{
+    const{question} = req.body || {};
+    if(!question){
+        return res.status(400).json({
+            error:"Question is required"
+        });
+    }
+    try{
+        const notesResult = await pool.query('SELECT title,content FROM notes WHERE user_id = $1',[req.user.id]);
+        if(notesResult.rows.length === 0){
+            return res.status(404).json({
+                error:"Notes not found,Please add some notes first"
+            });
+        }
+        const context = notesResult.rows.map((n,i)=>
+        `Note ${i+1} (${n.title}): ${n.content}`).join('\n\n');
+        const response = await ai.models.generateContent({
+            model:'gemini-3.5-flash-lite',
+            contents:`Answer the user's question using only
+            the notes provided below.If the answer is not in the notes,
+            strictly say "I could not find this in your notes."
+            \n\nNotes:\n${context}\n\nQuestions:\n${question}
+             `
+        });
+        return res.json({answer:response.text});
+    }catch(err){
+        console.log(err);
+        return res.status(500).json({
+            error:"AI generation failed!"
+        });
     }
 });
 app.listen(PORT,async()=>{

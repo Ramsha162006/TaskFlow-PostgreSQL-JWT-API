@@ -25,6 +25,14 @@ const pool = new Pool({
         completed BOOLEAN DEFAULT false
         );`
     );
+    await pool.query(
+        `CREATE TABLE IF NOT EXISTS notes(
+        id SERIAL PRIMARY KEY,
+        user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        title VARCHAR(100),
+        content TEXT NOT NULL
+        );`
+    );
      console.log("USER TABLE CREATED!");
    }
 
