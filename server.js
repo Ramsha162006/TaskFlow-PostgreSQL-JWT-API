@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken';
+import cors from 'cors';
 import express from 'express'
 import 'dotenv/config'
 import bcrypt from 'bcryptjs'
@@ -8,6 +9,7 @@ const ai = new GoogleGenAI({
     apiKey : process.env.GEMINI_API_KEY
 });
 const app = express()
+app.use(cors());
 app.use(express.json());
 function verifyToken(req,res,next){
     const token = req.headers.authorization?.split(' ')[1];
@@ -174,6 +176,35 @@ app.post('/ask',verifyToken,async(req,res)=>{
         });
     }
 });
+app.get('/notes', verifyToken, async (req, res) => {
+  try {
+    const result = await pool.query(
+      'SELECT * FROM notes WHERE user_id = $1 ORDER BY id DESC',
+      [req.user.id]
+    );
+    return res.json(result.rows);
+  } catch (err) {
+    console.log(err);
+    return res.status(500).json({ error: 'Server error' });
+  }
+});
+
+app.delete('/notes/:id', verifyToken, async (req, res) => {
+  try {
+    const result = await pool.query(
+      'DELETE FROM notes WHERE id = $1 AND user_id = $2 RETURNING *',
+      [req.params.id, req.user.id]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: 'Note not found' });
+    }
+    return res.json({ message: 'Note deleted' });
+  } catch (err) {
+    console.log(err);
+    return res.status(500).json({ error: 'Server error' });
+  }
+});
+
 app.listen(PORT,async()=>{
     console.log(`Server is running on ${PORT}`)
     
